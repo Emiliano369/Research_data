@@ -154,11 +154,15 @@ class HAMP:
     def _set_random_fragments(self):
         # set the random fragments for the sequence
         data = {'PI': [], 'PF': [], 'PM': []}
+
         if self.__df1['ResNum'].max() >= 42:
-            self.cicles = int((43 / 2) * ((self.__df1['ResNum'].max() - 42) + (self.__df1['ResNum'].max() - 7)))
+            cicles = int((43 / 2) * ((self.__df1['ResNum'].max() - 42) + (self.__df1['ResNum'].max() - 7)))
         else:
-            self.cicles = int((43 / 2) * 35)
-        for i in range(self.cicles):
+            cicles = int((43 / 2) * 35)
+
+        cicles = math.ceil(cicles / (1 + (cicles * (0.05 ** 2))))
+
+        for i in range(cicles):
             data['PI'].append(random.randint(1, self.__df1['ResNum'].max() - 7))
             if self.__df1['ResNum'].max() - data['PI'][i] >= 42:
                 data['PF'].append(data['PI'][i] + random.randint(7, 42))
@@ -206,7 +210,7 @@ class HAMP:
 
     def _set_hit(self):
         # defines if the fragment meet the hit conditions
-        self.__df2['Hit'] = 0.0000
+        self.__df2['Hit'] = 0
 
         for row in self.__df2.index.tolist():
 
@@ -228,18 +232,24 @@ class HAMP:
             c4 = self.__df2.at[row, 'VY'] == self.__df2.at[row, 'VP']
 
             if (c1 or c2 or c3 or c4):
-                self.__df2.at[row, 'Hit'] = 0.0000
+                self.__df2.at[row, 'Hit'] = 0
             else:
-                self.__df2.at[row, 'Hit'] = 0.9999
+                self.__df2.at[row, 'Hit'] = 1
 
     def _calc_prob(self):
         # calcs the probability of hit for each fragment
         self.__df2['P'] = 0.0000
         for row in self.__df2.index.tolist():
-            if self.__df2.at[row, 'Hit'] == 0.9999:
-                self.__df2.at[row, 'P'] = self.__df2[(self.__df2['PM'] > self.__df2.at[row, 'PI']) &
-                                                 (self.__df2['PM'] < self.__df2.at[row, 'PF']) &
-                                                 (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'].mean()
+            if self.__df2.at[row, 'Hit'] == 1:
+                n = len(self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF']) & (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'])
+                k = self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF']) & (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'].sum()
+                p = self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF'])]['Hit'].mean()
+                c = math.comb(n, k)
+                b = c * (p ** k) * ((1 - p) ** (n - k))
+                if k <= round(n*p, 0):
+                    self.__df2.at[row, 'P'] = b
+                else:
+                    self.__df2.at[row, 'P'] = 0.9999 - b
 
     def _set_results(self):
         # sets the results dataframe with the selected fragments
@@ -255,6 +265,9 @@ class HAMP:
         self.__df3['VP'] = 0
         self.__df3['VY'] = 0
         for row in self.__df3.index.tolist():
+            if self.__df2[(self.__df2['PI'] <= self.__df3.at[row, 'ResNum']) & (self.__df2['PF'] >= self.__df3.at[row, 'ResNum'])].empty:
+                continue
+
             self.__df3.at[row, 'Probability'] = self.__df2[(self.__df2['PI'] <= self.__df3.at[row, 'ResNum']) & (self.__df2['PF'] >= self.__df3.at[row, 'ResNum'])]['P'].max()
 
             index = self.__df2.index[(self.__df2['PI'] <= self.__df3.at[row, 'ResNum']) & (self.__df2['PF'] >= self.__df3.at[row, 'ResNum']) & (self.__df2['P'] == self.__df3.at[row, 'Probability'])][0]
@@ -325,7 +338,7 @@ class HAMP:
         df5.reset_index(drop=True, inplace=True)
 
         return df5
-
+        
 if __name__ == '__main__':
     HM = HAMP('AF-P0DRH6-F1-model_v6.pdb')
     print(HM.fragments(0.5))

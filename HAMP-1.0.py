@@ -210,7 +210,7 @@ class HAMP:
 
     def _set_hit(self):
         # defines if the fragment meet the hit conditions
-        self.__df2['Hit'] = 0
+        self.__df2['Hit'] = 0.0000
 
         for row in self.__df2.index.tolist():
 
@@ -232,24 +232,16 @@ class HAMP:
             c4 = self.__df2.at[row, 'VY'] == self.__df2.at[row, 'VP']
 
             if (c1 or c2 or c3 or c4):
-                self.__df2.at[row, 'Hit'] = 0
+                self.__df2.at[row, 'Hit'] = 0.0000
             else:
-                self.__df2.at[row, 'Hit'] = 1
+                self.__df2.at[row, 'Hit'] = 0.9999
 
     def _calc_prob(self):
         # calcs the probability of hit for each fragment
         self.__df2['P'] = 0.0000
         for row in self.__df2.index.tolist():
-            if self.__df2.at[row, 'Hit'] == 1:
-                n = len(self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF']) & (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'])
-                k = self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF']) & (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'].sum()
-                p = self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF'])]['Hit'].mean()
-                c = math.comb(n, k)
-                b = c * (p ** k) * ((1 - p) ** (n - k))
-                if k <= round(n*p, 0):
-                    self.__df2.at[row, 'P'] = b
-                else:
-                    self.__df2.at[row, 'P'] = 0.9999 - b
+            if self.__df2.at[row, 'Hit'] == 0.9999:
+                self.__df2.at[row, 'P'] = self.__df2[(self.__df2['PM'] >= self.__df2.at[row, 'PI']) & (self.__df2['PM'] <= self.__df2.at[row, 'PF']) & (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'].mean()
 
     def _set_results(self):
         # sets the results dataframe with the selected fragments

@@ -1,24 +1,12 @@
 # import libraries
-from textwrap import fill
-
 import numpy as np
 import pandas as pd
-from fontTools.cffLib import width
-from pandastable import Table, config
 import random
-import matplotlib.pyplot as plt
-from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from Bio import PDB
 from Bio.PDB import PPBuilder
 import math
-from tkinter import filedialog
-from tkinter.filedialog import askdirectory
-from tkinter import *
-import os
 
 # sets the code classes and their methods
-
 class HAMP:
     # class HAMP that analyses the protein file
 
@@ -29,6 +17,7 @@ class HAMP:
         # Build polypeptides to handle chain breaks
         ppb = PPBuilder()
         data = {'ResNum': [], 'Residue': [], 'PHI': [], 'PSI': []}
+
         for model in structure:
             for chain in model:
                 polypeptides = ppb.build_peptides(chain)
@@ -44,83 +33,92 @@ class HAMP:
                         data['Residue'].append(res.resname)
                         data['PHI'].append(phi_deg)
                         data['PSI'].append(psi_deg)
-                        # print(f"Residue: {res.id[1]} | {res.resname} | {round(phi_deg, 1)} | {round(psi_deg, 1)}")
+
         self.__df1 = pd.DataFrame(data)
+        self.__df1['chi1'] = 0.0
+        self.__df1['chi2'] = 0.0
+        self.__df1['chi3'] = 0.0
+        self.__df1['chi4'] = 0.0
+
+        for model in structure:
+            for chain in model:
+                chain.atom_to_internal_coordinates(verbose=False)
+                for residue in chain.get_residues():
+                    if residue.internal_coord:
+                        for chi_name in ["chi1", "chi2", "chi3", "chi4"]:
+                            if isinstance(residue.internal_coord.get_angle(chi_name), float):
+                                self.__df1.at[residue.id[1] - 1, chi_name] = residue.internal_coord.get_angle(chi_name)
 
     def _set_scales(self):
         # set the scales used in the method
         scale = {
             'Residue': ['PHE', 'MET', 'ILE', 'LEU', 'TRP', 'VAL', 'CYS', 'TYR', 'ALA', 'HIS', 'GLY', 'THR', 'PRO',
                         'ARG','SER', 'GLN', 'GLU', 'ASN', 'ASP', 'LYS'],
-            'ResCode': ['F', 'M', 'I', 'L', 'W', 'V', 'C', 'Y', 'A', 'H', 'G', 'T', 'P', 'R', 'S', 'Q', 'E', 'N', 'D',
-                        'K'],
-            'ParkerScale': [-9.20, -4.20, -8.00, -9.20, -10.00, -3.70, 1.40, -1.90, 2.10, 2.10, 5.70, 5.20, 2.10, 4.20, 6.50, 6.00, 7.80, 7.00, 10.00, 5.70],
-            'YoungScale': [5.12, 4.91, 4.88, 4.65, 4.36, 4.17, 4.00, 3.24, 2.82, 2.75, 2.34, 2.30, 2.22, 2.18, 2.07, 1.98, 1.94, 1.90, 1.81, 1.50],
+            'ResCode': ['F', 'M', 'I', 'L', 'W', 'V', 'C', 'Y', 'A', 'H', 'G', 'T', 'P', 'R', 'S', 'Q', 'E', 'N', 'D', 'K'],
+            'ParkerScale': [0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.84, 0.04, 0.05, 0.00, 0.56, 0.07, 0.38, 0.02, 0.50, 0.36, 1.00],
+            'YoungScale': [1.00, 0.62, 0.83, 0.88, 0.52, 0.62, 0.29, 0.71, 0.42, 0.00, 0.00, 0.00, 0.82, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00],
             'ChargeScale': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, -1, 1],
             'LinScale': [5, 4, 3, 3, 11, 3, 1, 10, 2, 19, 1, 11, 7, 20, 6, 14, 18, 6, 9, 44]}
         scales = pd.DataFrame(scale)
         self.__df1 = self.__df1.merge(scales, on='Residue', how='left')
 
+    def _calc_delta_degrees(self, sigPSI, PSI, PHI, CHI1):
+
+        if math.copysign(1, PSI) == math.copysign(1, PHI):
+            sigCHI1 = -sigPSI
+        else:
+            sigCHI1 = sigPSI
+
+        DeltaCHI1 = sigCHI1 * math.cos(CHI1)
+
+        DeltaCHI2 = sigCHI1 * math.sin(CHI1)
+
+        return DeltaCHI1, DeltaCHI2
+
+
     def _set_delta_degrees(self):
         self.__df1['DeltaPHI'] = 0.0
         self.__df1['DeltaPSI'] = 0.0
+        sigPSI = 1.0
+        sigPHI = 1.0
         for row in self.__df1.index.tolist():
+            CHI1 = math.radians(self.__df1.at[row, 'chi1'])
+
             if row == 0:
                 # the first residue's delta vectors are set as 0(0.0, 0.0)
-                continue
-            elif row == 1:
-                self.__df1.at[row, 'DeltaPHI'] = self.__df1.at[row, 'PHI']
-                self.__df1.at[row, 'DeltaPSI'] = self.__df1.at[row - 1, 'PSI']
-                continue
-            else:
-                # calcs delta angles on every other lines, general case
-                # DeltaPHI
-                if self.__df1.at[row - 1, 'DeltaPHI'] - (
-                        (math.copysign(1, self.__df1.at[row - 1, 'PSI']) * math.copysign(1, self.__df1.at[
-                            row - 1, 'PHI'])) *
-                        self.__df1.at[row, 'PHI']) > 90:
-                    self.__df1.at[row, 'DeltaPHI'] = self.__df1.at[row - 1, 'DeltaPHI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PSI']) * math.copysign(1, self.__df1.at[
-                                row - 1, 'PHI'])) *
-                            self.__df1.at[row, 'PHI']) - 180
-                elif self.__df1.at[row - 1, 'DeltaPHI'] - (
-                        (math.copysign(1, self.__df1.at[row - 1, 'PSI']) * math.copysign(1, self.__df1.at[
-                            row - 1, 'PHI'])) *
-                        self.__df1.at[row, 'PHI']) < -90:
-                    (
-                        self.__df1.at)[row, 'DeltaPHI'] = self.__df1.at[row - 1, 'DeltaPHI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PSI']) * math.copysign(1, self.__df1.at[
-                                row - 1, 'PHI'])) *
-                            self.__df1.at[row, 'PHI']) + 180
-                else:
-                    self.__df1.at[row, 'DeltaPHI'] = self.__df1.at[row - 1, 'DeltaPHI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PSI']) * math.copysign(1, self.__df1.at[
-                                row - 1, 'PHI'])) *
-                            self.__df1.at[row, 'PHI'])
 
-                # DeltaPSI
-                if self.__df1.at[row - 1, 'DeltaPSI'] - (
-                        (math.copysign(1, self.__df1.at[row - 1, 'PHI']) * math.copysign(1, self.__df1.at[
-                            row - 2, 'PSI'])) *
-                        self.__df1.at[row - 1, 'PSI']) > 90:
-                    self.__df1.at[row, 'DeltaPSI'] = self.__df1.at[row - 1, 'DeltaPSI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PHI']) * math.copysign(1, self.__df1.at[
-                                row - 2, 'PSI'])) *
-                            self.__df1.at[row - 1, 'PSI']) - 180
-                elif self.__df1.at[row - 1, 'DeltaPSI'] - (
-                        (math.copysign(1, self.__df1.at[row - 1, 'PHI']) * math.copysign(1, self.__df1.at[
-                            row - 2, 'PSI'])) *
-                        self.__df1.at[row - 1, 'PSI']) < -90:
-                    (
-                        self.__df1.at)[row, 'DeltaPSI'] = self.__df1.at[row - 1, 'DeltaPSI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PHI']) * math.copysign(1, self.__df1.at[
-                                row - 2, 'PSI'])) *
-                            self.__df1.at[row - 1, 'PSI']) + 180
-                else:
-                    self.__df1.at[row, 'DeltaPSI'] = self.__df1.at[row - 1, 'DeltaPSI'] - (
-                            (math.copysign(1, self.__df1.at[row - 1, 'PHI']) * math.copysign(1, self.__df1.at[
-                                row - 2, 'PSI'])) *
-                            self.__df1.at[row - 1, 'PSI'])
+                PSI = -1.0
+
+                PHI = 1.0
+
+                self.__df1.at[row, 'DeltaPHI'], self.__df1.at[row, 'DeltaPSI'] = self._calc_delta_degrees(sigPSI, PSI, PHI, CHI1)
+
+                continue
+
+            elif row == 1:
+                if math.copysign(1, self.__df1.at[row - 1, 'PSI']) == math.copysign(1, self.__df1.at[row - 1, 'PHI']):
+                    sigPHI = -sigPHI
+
+                PSI = math.copysign(1, self.__df1.at[row - 1, 'PSI'])
+
+                PHI = math.copysign(1, self.__df1.at[row, 'PHI'])
+
+                self.__df1.at[row, 'DeltaPHI'], self.__df1.at[row, 'DeltaPSI'] = self._calc_delta_degrees(sigPSI, PSI, PHI, CHI1)
+
+                continue
+
+            else:
+                # calcs sigPHI and sig PSI
+                if math.copysign(1, self.__df1.at[row - 1, 'PSI']) == math.copysign(1, self.__df1.at[row - 1, 'PHI']):
+                    sigPHI = -sigPHI
+                if math.copysign(1, self.__df1.at[row - 2, 'PSI']) == math.copysign(1, self.__df1.at[row - 1, 'PHI']):
+                    sigPSI = -sigPSI
+
+                PSI = math.copysign(1, self.__df1.at[row-1, 'PSI'])
+
+                PHI = math.copysign(1, self.__df1.at[row, 'PHI'])
+
+                self.__df1.at[row, 'DeltaPHI'], self.__df1.at[row, 'DeltaPSI'] = self._calc_delta_degrees(sigPSI, PSI, PHI, CHI1)
 
     def _set_vectors(self):
         # calc the vector's components for Young, Park and Charge scales
@@ -130,25 +128,15 @@ class HAMP:
         self.__df1['PPSI'] = 0.0
         for row in self.__df1.index.tolist():
             # calcs Young vector's components
-            if row == 0:
-                # the components on the first residue are set as (0.0, 0.0)
-                pass
-            else:
-                # calc the component
-                component = np.sqrt(((self.__df1.at[row, 'DeltaPHI'] ** 2) + (self.__df1.at[row, 'DeltaPSI'] ** 2)))
-                # YPHI
-                self.__df1.at[row, 'YPHI'] = self.__df1.at[row, 'YoungScale'] * self.__df1.at[
-                    row, 'DeltaPHI'] / component
-                # YPSI
-                self.__df1.at[row, 'YPSI'] = self.__df1.at[row, 'YoungScale'] * self.__df1.at[
-                    row, 'DeltaPSI'] / component
+            # YPHI
+            self.__df1.at[row, 'YPHI'] = self.__df1.at[row, 'YoungScale'] * self.__df1.at[row, 'DeltaPHI']
+            # YPSI
+            self.__df1.at[row, 'YPSI'] = self.__df1.at[row, 'YoungScale'] * self.__df1.at[row, 'DeltaPSI']
 
-                # PPHI
-                self.__df1.at[row, 'PPHI'] = self.__df1.at[row, 'ParkerScale'] * self.__df1.at[
-                    row, 'DeltaPHI'] / component
-                # PPSI
-                self.__df1.at[row, 'PPSI'] = self.__df1.at[row, 'ParkerScale'] * self.__df1.at[
-                    row, 'DeltaPSI'] / component
+            # PPHI
+            self.__df1.at[row, 'PPHI'] = self.__df1.at[row, 'ParkerScale'] * self.__df1.at[row, 'DeltaPHI']
+            # PPSI
+            self.__df1.at[row, 'PPSI'] = self.__df1.at[row, 'ParkerScale'] * self.__df1.at[row, 'DeltaPSI']
 
     def _set_quadrant_points(self):
         # calc the quadrant points for every residue in the peptide chain based on their delta degrees
@@ -167,10 +155,10 @@ class HAMP:
         # set the random fragments for the sequence
         data = {'PI': [], 'PF': [], 'PM': []}
         if self.__df1['ResNum'].max() >= 42:
-            cicles = int((43 / 2) * ((self.__df1['ResNum'].max() - 42) + (self.__df1['ResNum'].max() - 7)))
+            self.cicles = int((43 / 2) * ((self.__df1['ResNum'].max() - 42) + (self.__df1['ResNum'].max() - 7)))
         else:
-            cicles = int((43 / 2) * 35)
-        for i in range(cicles):
+            self.cicles = int((43 / 2) * 35)
+        for i in range(self.cicles):
             data['PI'].append(random.randint(1, self.__df1['ResNum'].max() - 7))
             if self.__df1['ResNum'].max() - data['PI'][i] >= 42:
                 data['PF'].append(data['PI'][i] + random.randint(7, 42))
@@ -214,7 +202,7 @@ class HAMP:
                 self.__df2.at[row, 'VP'] = 4
 
             # sets the key label
-            self.__df2.at[row, 'K'] = f"{self.__df2.at[row, 'VP']}{self.__df2.at[row, 'VY']}"
+                self.__df2.at[row, 'K'] = f"{self.__df2.at[row, 'VP']}{self.__df2.at[row, 'VY']}"
 
     def _set_hit(self):
         # defines if the fragment meet the hit conditions
@@ -223,40 +211,35 @@ class HAMP:
         for row in self.__df2.index.tolist():
 
             # check conditions for the charged face
-            c1 = self.__df1[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
-                        self.__df1['ResNum'] <= self.__df2.at[row, 'PF']) & (
-                                        self.__df1['QP'] == self.__df2.at[row, 'VP'])]['ChargeScale'].sum() < 1
-            c2 = sum(self.__df1.loc[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['QP'] == self.__df2.at[row, 'VP']) < int(
-                (self.__df2.at[row, 'PF'] - self.__df2.at[row, 'PI'] + 1) / 3)
-
-            # check conditions for the apolar face
-            c3 = self.__df1[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
-                        self.__df1['ResNum'] <= self.__df2.at[row, 'PF']) & (
-                                        self.__df1['QP'] == self.__df2.at[row, 'VY'])]['ChargeScale'].sum() < 0
-            c4 = sum(self.__df1.loc[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['QP'] == self.__df2.at[row, 'VY']) < int(
+            c1 = sum(self.__df1.loc[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
+                        self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['QP'] == self.__df2.at[row, 'VP']) < int(
                 (self.__df2.at[row, 'PF'] - self.__df2.at[row, 'PI'] + 1) / 4)
 
-            # check if the faces dont coincide
-            c5 = self.__df2.at[row, 'VY'] == self.__df2.at[row, 'VP']
+            # check conditions for the apolar face
+            c2 = sum(self.__df1.loc[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
+                    self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['QP'] == self.__df2.at[row, 'VY']) < int(
+                (self.__df2.at[row, 'PF'] - self.__df2.at[row, 'PI'] + 1) / 4)
 
             # check the net charge of the fragment
-            c6 = self.__df1[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
-                        self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['ChargeScale'].sum() <= 0
+            c3 = self.__df1[(self.__df1['ResNum'] >= self.__df2.at[row, 'PI']) & (
+                    self.__df1['ResNum'] <= self.__df2.at[row, 'PF'])]['ChargeScale'].sum() <= 1
 
-            if (c1 or c2 or c3 or c4 or c5 or c6):
+            # check if the faces dont coincide
+            c4 = self.__df2.at[row, 'VY'] == self.__df2.at[row, 'VP']
+
+            if (c1 or c2 or c3 or c4):
                 self.__df2.at[row, 'Hit'] = 0.0000
             else:
                 self.__df2.at[row, 'Hit'] = 0.9999
 
     def _calc_prob(self):
         # calcs the probability of hit for each fragment
-        self.__df2['P'] = 0.0
+        self.__df2['P'] = 0.0000
         for row in self.__df2.index.tolist():
             if self.__df2.at[row, 'Hit'] == 0.9999:
-                self.__df2.at[row, 'P'] = self.__df2[
-                    (self.__df2['PI'] < self.__df2.at[row, 'PM']) & (self.__df2['PF'] > self.__df2.at[row, 'PM']) & (
-                                self.__df2['K'] == self.__df2.at[row, 'K'])][
-                    'Hit'].mean()
+                self.__df2.at[row, 'P'] = self.__df2[(self.__df2['PM'] > self.__df2.at[row, 'PI']) &
+                                                 (self.__df2['PM'] < self.__df2.at[row, 'PF']) &
+                                                 (self.__df2['K'] == self.__df2.at[row, 'K'])]['Hit'].mean()
 
     def _set_results(self):
         # sets the results dataframe with the selected fragments

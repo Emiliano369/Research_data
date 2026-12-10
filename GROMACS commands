@@ -1,0 +1,70 @@
+#commands used for MD simulation on GROMACS after CHARMM-GUI
+
+#Correct Energy Minimization 
+gmx grompp \
+  -f step5.0_minimization.mdp \
+  -c step4_input.gro \
+  -r step4_input.gro \
+  -p topol.top \
+  -n index.ndx \
+  -o em.tpr \
+
+#run minimization
+gmx mdrun -deffnm em -v
+
+#Generate equilibration input
+gmx grompp \
+  -f step5.1_equilibration.mdp \
+  -c em.gro \
+  -r step4_input.gro \
+  -p topol.top \
+  -n index.ndx \
+  -o eq.tpr
+
+#Run equilibration
+gmx mdrun -deffnm eq -v
+
+#Production MD (No restraints)
+gmx grompp \
+  -f step6_production.mdp \
+  -c eq.gro \
+  -p topol.top \
+  -n index.ndx \
+  -o md.tpr
+
+#Run production MD on CPU
+gmx mdrun -deffnm md -v
+
+#Remove PBC to fix jumping molecules
+gmx trjconv \
+  -s md.tpr \
+  -f md.xtc \
+  -o md_noPBC.xtc \
+  -pbc mol \
+  -center
+
+#RMSD report
+gmx rms \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -o rmsd_protein.xvg
+
+#RMSF report
+gmx rmsf \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -o rmsf.xvg \
+  -res
+
+#Radius of glyration report
+gmx gyrate \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -o rg.xvg
+
+#Visual inspecion at the 1000 ps frame 
+gmx trjconv \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -o md_1000ps.pdb \
+  -dump 1000

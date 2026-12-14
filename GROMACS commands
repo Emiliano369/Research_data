@@ -62,6 +62,20 @@ gmx gyrate \
   -f md_noPBC.xtc \
   -o rg.xvg
 
+#DSSP report
+gmx dssp \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -o dssp_protein.dat \
+  -num dssp_num.xvg
+
+#Intramolecular hydrogen bond report
+printf "1\n1\n" | gmx hbond \
+  -s md.tpr \
+  -f md_noPBC.xtc \
+  -num hbnum_intrapeptide.xvg \
+  -o hbond_intrapeptide.ndx
+
 #Visual inspecion at the 1000 ps frame 
 gmx trjconv \
   -s md.tpr \
